@@ -1,0 +1,172 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLanguage(lang) {
+      return lang in ['ENGLISH', 'TELUGU', 'TANGLISH', 'HINDI'];
+    }
+
+    function isValidTargetRole(role) {
+      return role in ['FULL_STACK', 'DATA_ANALYST', 'AI_ML', 'MOBILE_APP', 'UI_UX'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+             data.preferredLanguage is string && isValidLanguage(data.preferredLanguage) &&
+             data.targetRole is string && isValidTargetRole(data.targetRole) &&
+             data.onboarded is bool &&
+             data.xpPoints is int && data.xpPoints >= 0 && data.xpPoints <= 1000000 &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650 &&
+             data.quizzesCompleted is int && data.quizzesCompleted >= 0 && data.quizzesCompleted <= 10000 &&
+             data.unlockedBadges is list && data.unlockedBadges.size() <= 20 &&
+             (data.unlockedBadges.size() == 0 || (data.unlockedBadges[0] is string && data.unlockedBadges[0].size() <= 60));
+    }
+
+    function isValidUserSkill(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.selfLevel in ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] &&
+             data.verifiedScore is int && data.verifiedScore >= 0 && data.verifiedScore <= 100 &&
+             data.verified is bool;
+    }
+
+    function isValidRoadmapItem(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 12 &&
+             data.skillName is string && data.skillName.size() >= 1 && data.skillName.size() <= 60 &&
+             data.topicTitle is string && data.topicTitle.size() >= 1 && data.topicTitle.size() <= 120 &&
+             data.resourceSuggestion is string && data.resourceSuggestion.size() >= 1 && data.resourceSuggestion.size() <= 240 &&
+             data.miniProjectIdea is string && data.miniProjectIdea.size() >= 1 && data.miniProjectIdea.size() <= 300 &&
+             data.xpReward is int && data.xpReward >= 10 && data.xpReward <= 500 &&
+             data.completed is bool;
+    }
+
+    function isValidMentorMessage(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.sender in ['USER', 'BUDDY'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+             data.mood in ['HAPPY', 'THINKING', 'CHEERING', 'EXPLAINING'] &&
+             data.language is string && isValidLanguage(data.language);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'studentName', 'preferredLanguage', 'targetRole', 'onboarded', 'xpPoints', 'streakDays', 'quizzesCompleted', 'unlockedBadges', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'studentName', 'preferredLanguage', 'targetRole', 'onboarded', 'xpPoints', 'streakDays', 'quizzesCompleted', 'unlockedBadges', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'preferredLanguage', 'targetRole', 'onboarded', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['xpPoints', 'streakDays', 'quizzesCompleted', 'unlockedBadges', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'preferredLanguage', 'targetRole', 'onboarded', 'xpPoints', 'streakDays', 'quizzesCompleted', 'unlockedBadges', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /skills/{skillId} {
+        allow get: if isOwner(userId) && isValidId(skillId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(skillId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'category', 'selfLevel', 'verifiedScore', 'verified', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'category', 'selfLevel', 'verifiedScore', 'verified', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidUserSkill(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(skillId) &&
+                         isValidUserSkill(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['verifiedScore', 'verified', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['selfLevel', 'verifiedScore', 'verified', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(skillId);
+      }
+
+      match /roadmap/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['userId', 'weekNumber', 'skillName', 'topicTitle', 'resourceSuggestion', 'miniProjectIdea', 'xpReward', 'completed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'weekNumber', 'skillName', 'topicTitle', 'resourceSuggestion', 'miniProjectIdea', 'xpReward', 'completed', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidRoadmapItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidRoadmapItem(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /chatMessages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['userId', 'sender', 'text', 'mood', 'language', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'sender', 'text', 'mood', 'language', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidMentorMessage(incoming(), userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+    }
+  }
+}

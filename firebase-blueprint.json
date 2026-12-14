@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student profile, preferred mentor language, target role, and gamification stats. Timestamps must be submitted via FieldValue.serverTimestamp().",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID"
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Student display name"
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["ENGLISH", "TELUGU", "TANGLISH", "HINDI"],
+          "description": "Preferred AI toy mentor language"
+        },
+        "targetRole": {
+          "type": "string",
+          "enum": ["FULL_STACK", "DATA_ANALYST", "AI_ML", "MOBILE_APP", "UI_UX"],
+          "description": "Selected target career role"
+        },
+        "onboarded": {
+          "type": "boolean",
+          "description": "Whether onboarding setup is complete"
+        },
+        "xpPoints": {
+          "type": "integer",
+          "description": "Total earned XP points"
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Active daily learning streak"
+        },
+        "quizzesCompleted": {
+          "type": "integer",
+          "description": "Count of completed adaptive quizzes"
+        },
+        "unlockedBadges": {
+          "type": "array",
+          "description": "List of unlocked badge IDs"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "userId",
+        "studentName",
+        "preferredLanguage",
+        "targetRole",
+        "onboarded",
+        "xpPoints",
+        "streakDays",
+        "quizzesCompleted",
+        "unlockedBadges",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserSkill": {
+      "title": "UserSkill",
+      "description": "Individual student skill with self-reported level and verified Skill Quiz score. Timestamps must be submitted via FieldValue.serverTimestamp().",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "selfLevel": {
+          "type": "string",
+          "enum": ["BEGINNER", "INTERMEDIATE", "ADVANCED"]
+        },
+        "verifiedScore": {
+          "type": "integer"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "category",
+        "selfLevel",
+        "verifiedScore",
+        "verified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoadmapItem": {
+      "title": "RoadmapItem",
+      "description": "Personalized weekly learning roadmap task with resource and mini-project suggestion. Timestamps must be submitted via FieldValue.serverTimestamp().",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "weekNumber": {
+          "type": "integer"
+        },
+        "skillName": {
+          "type": "string"
+        },
+        "topicTitle": {
+          "type": "string"
+        },
+        "resourceSuggestion": {
+          "type": "string"
+        },
+        "miniProjectIdea": {
+          "type": "string"
+        },
+        "xpReward": {
+          "type": "integer"
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "weekNumber",
+        "skillName",
+        "topicTitle",
+        "resourceSuggestion",
+        "miniProjectIdea",
+        "xpReward",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MentorMessage": {
+      "title": "MentorMessage",
+      "description": "SkillBuddy AI mentor chat message in the user's selected language. Timestamps must be submitted via FieldValue.serverTimestamp().",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "sender": {
+          "type": "string",
+          "enum": ["USER", "BUDDY"]
+        },
+        "text": {
+          "type": "string"
+        },
+        "mood": {
+          "type": "string",
+          "enum": ["HAPPY", "THINKING", "CHEERING", "EXPLAINING"]
+        },
+        "language": {
+          "type": "string",
+          "enum": ["ENGLISH", "TELUGU", "TANGLISH", "HINDI"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "sender",
+        "text",
+        "mood",
+        "language",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Per-user SkillMap profile and gamification summary"
+    },
+    "/users/{userId}/skills/{skillId}": {
+      "schema": {
+        "$ref": "#/entities/UserSkill"
+      },
+      "description": "User's tracked and quiz-verified skills"
+    },
+    "/users/{userId}/roadmap/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/RoadmapItem"
+      },
+      "description": "Weekly personalized learning roadmap checklist items"
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/MentorMessage"
+      },
+      "description": "SkillBuddy mentor conversation history"
+    }
+  }
+}
