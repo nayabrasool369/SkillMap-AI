@@ -40,9 +40,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.example.model.JdMatchAnalysis
 import com.example.model.RoadmapItem
 import com.example.model.SkillCatalog
 import com.example.model.UserProfile
+import com.example.ui.components.JdMatcherCard
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.MintSecondary
 
@@ -53,6 +55,11 @@ fun RoadmapScreen(
     roadmap: List<RoadmapItem>,
     isGenerating: Boolean,
     roadmapError: String?,
+    isAnalyzingJd: Boolean,
+    jdMatchResult: JdMatchAnalysis?,
+    jdError: String?,
+    onAnalyzeJd: (String) -> Unit,
+    onClearJdResult: () -> Unit,
     onToggleItem: (RoadmapItem) -> Unit,
     onRegenerateRoadmap: () -> Unit
 ) {
@@ -130,6 +137,18 @@ fun RoadmapScreen(
                     }
                 }
             }
+        }
+
+        item {
+            JdMatcherCard(
+                targetRole = profile.roleEnum(),
+                isAnalyzing = isAnalyzingJd,
+                jdMatchResult = jdMatchResult,
+                jdError = jdError,
+                onAnalyzeJd = onAnalyzeJd,
+                onClearResult = onClearJdResult,
+                modifier = Modifier.widthIn(max = 720.dp)
+            )
         }
 
         items(roadmap, key = { it.id.ifBlank { "${it.weekNumber}_${it.topicTitle}" } }) { item ->

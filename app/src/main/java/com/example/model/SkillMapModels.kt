@@ -30,6 +30,12 @@ enum class MentorLanguage(
         speechLocaleTag = "en-IN",
         sampleGreeting = "Hey dosth! Nenu mee SkillBuddy ni. Manam kalisi nee skills ni super ga boost cheddam, ready aa?"
     ),
+    TAMIL(
+        displayName = "Tamil",
+        subtitle = "தமிழில் எளிமையாக",
+        speechLocaleTag = "ta-IN",
+        sampleGreeting = "வணக்கம் நண்பா! நான் உங்கள் SkillBuddy. நாம் சேர்ந்து உங்கள் திறன்களை மேம்படுத்தி கனவு வேலையைப் பெறுவோம்!"
+    ),
     HINDI(
         displayName = "Hindi",
         subtitle = "सरल हिन्दी में",
@@ -257,6 +263,31 @@ data class SkillBadge(
     val title: String,
     val description: String,
     val xpRequired: Int
+)
+
+data class InterviewQuestion(
+    val index: Int,
+    val type: String,
+    val focusSkill: String,
+    val question: String
+)
+
+data class InterviewEvaluation(
+    val questionIndex: Int,
+    val question: String,
+    val userAnswer: String,
+    val confidenceScore: Int,
+    val accuracyScore: Int,
+    val feedback: String,
+    val improvementTip: String
+)
+
+data class JdMatchAnalysis(
+    val jobTitleDetected: String,
+    val matchPercent: Int,
+    val matchedKeywords: List<String>,
+    val missingKeywords: List<String>,
+    val resumeTip: String
 )
 
 object SkillCatalog {

@@ -305,6 +305,8 @@ private fun SkillMapMainApp(
                             onNavigateToQuiz = { currentTab = AppTab.QUIZ },
                             onNavigateToGapRadar = { currentTab = AppTab.RADAR },
                             onNavigateToMentorChat = { currentTab = AppTab.MENTOR },
+                            onAnalyzeJd = viewModel::analyzeJobDescription,
+                            onClearJdResult = viewModel::clearJdAnalysis,
                             onSignOutOrExitDemo = {
                                 speaker.stop()
                                 if (uiState.isDemoMode) {
@@ -347,6 +349,11 @@ private fun SkillMapMainApp(
                             roadmap = uiState.roadmap,
                             isGenerating = uiState.isGeneratingRoadmap,
                             roadmapError = uiState.roadmapError,
+                            isAnalyzingJd = uiState.isAnalyzingJd,
+                            jdMatchResult = uiState.jdMatchResult,
+                            jdError = uiState.jdError,
+                            onAnalyzeJd = viewModel::analyzeJobDescription,
+                            onClearJdResult = viewModel::clearJdAnalysis,
                             onToggleItem = viewModel::toggleRoadmapItem,
                             onRegenerateRoadmap = viewModel::regenerateRoadmapWithAi
                         )
@@ -360,6 +367,12 @@ private fun SkillMapMainApp(
                             buddyMood = uiState.buddyMood,
                             isSpeaking = isSpeaking,
                             activeUtteranceId = activeUtteranceId,
+                            isInterviewMode = uiState.isInterviewMode,
+                            interviewState = uiState.interviewState,
+                            onToggleInterviewMode = viewModel::toggleInterviewMode,
+                            onStartInterview = viewModel::startMockInterview,
+                            onSubmitInterviewAnswer = viewModel::submitInterviewAnswer,
+                            onAdvanceInterviewQuestion = viewModel::advanceInterviewQuestion,
                             onSelectLanguage = { lang ->
                                 viewModel.updateLanguageAndRole(lang, profile.roleEnum())
                             },

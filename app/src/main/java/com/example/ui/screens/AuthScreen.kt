@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -58,6 +59,9 @@ import com.example.ui.theme.IndigoDeep
 import com.example.ui.theme.IndigoPrimary
 import com.example.ui.theme.MintBright
 import com.example.ui.theme.VioletAccent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AuthScreen(
@@ -66,16 +70,22 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { runCatching { CredentialManager.create(context) }.getOrNull() }
+    var credentialManager by remember(context) { mutableStateOf<CredentialManager?>(null) }
 
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(credentialManager) {
-        if (credentialManager != null) {
+    LaunchedEffect(context) {
+        withFrameNanos { }
+        delay(600L)
+        val cm = withContext(Dispatchers.IO) {
+            runCatching { CredentialManager.create(context) }.getOrNull()
+        }
+        credentialManager = cm
+        if (cm != null) {
             attemptAutoSignIn(
                 context = context,
-                credentialManager = credentialManager,
+                credentialManager = cm,
                 onAuthSuccess = onAuthSuccess,
                 onUnauthenticated = {},
                 scope = scope
@@ -146,7 +156,7 @@ fun AuthScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Assess your real skills with Gemini quizzes, unlock your Skill-Gap Radar, and learn with SkillBuddy in English, Telugu, Tanglish, or Hindi.",
+                    text = "Assess your real skills with Gemini quizzes, unlock your Skill-Gap Radar, and learn with SkillBuddy in English, Telugu, Tanglish, Tamil, or Hindi.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = Color.White.copy(alpha = 0.88f),
                     textAlign = TextAlign.Center
@@ -165,7 +175,9 @@ fun AuthScreen(
                     ) {
                         Button(
                             onClick = {
-                                val cm = credentialManager
+                                val cm = credentialManager ?: runCatching {
+                                    CredentialManager.create(context)
+                                }.getOrNull().also { credentialManager = it }
                                 if (cm == null) {
                                     authError = "Google Sign-In is unavailable on this device. Try Load Demo Profile below."
                                     return@Button

@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,7 +51,9 @@ import com.example.model.MentorLanguage
 import com.example.model.MentorMessage
 import com.example.model.MessageSender
 import com.example.model.UserProfile
+import com.example.ui.components.MockInterviewView
 import com.example.ui.components.SkillBuddyMascot
+import com.example.viewmodel.MockInterviewState
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,6 +66,12 @@ fun MentorChatScreen(
     buddyMood: BuddyMood,
     isSpeaking: Boolean,
     activeUtteranceId: String?,
+    isInterviewMode: Boolean,
+    interviewState: MockInterviewState,
+    onToggleInterviewMode: (Boolean) -> Unit,
+    onStartInterview: () -> Unit,
+    onSubmitInterviewAnswer: (String) -> Unit,
+    onAdvanceInterviewQuestion: () -> Unit,
     onSelectLanguage: (MentorLanguage) -> Unit,
     onSendMessage: (String) -> Unit,
     onSpeakMessage: (String, MentorLanguage, String) -> Unit
@@ -82,6 +91,11 @@ fun MentorChatScreen(
                 "Naa top skill gap ni ela improve cheyali?",
                 "Oka cool mini-project idea cheppu!",
                 "Interview ki quick tips ivvu dosth!"
+            )
+            MentorLanguage.TAMIL -> listOf(
+                "என் டாப் ஸ்கில் கேப்பை எப்படி குறைப்பது?",
+                "இந்த வாரம் ஒரு மினி-புராஜெக்ட் சொல்லுங்கள்!",
+                "இன்டர்வியூ டிப்ஸ் சொல்லுங்கள் நண்பா!"
             )
             MentorLanguage.HINDI -> listOf(
                 "अपना स्किल गैप कैसे कम करूँ?",
@@ -128,7 +142,7 @@ fun MentorChatScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SkillBuddy Mentor",
+                            text = if (isInterviewMode) "SkillBuddy Interviewer" else "SkillBuddy Mentor",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -136,6 +150,18 @@ fun MentorChatScreen(
                             text = "Mood: ${buddyMood.label} • Speaking ${activeLanguage.displayName}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Interview Mode",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Switch(
+                            checked = isInterviewMode,
+                            onCheckedChange = onToggleInterviewMode,
+                            modifier = Modifier.testTag("interview_mode_toggle")
                         )
                     }
                 }
@@ -157,7 +183,20 @@ fun MentorChatScreen(
             }
         }
 
-        // Messages
+        if (isInterviewMode) {
+            MockInterviewView(
+                interviewState = interviewState,
+                targetRole = profile.roleEnum(),
+                language = activeLanguage,
+                isSpeaking = isSpeaking,
+                activeUtteranceId = activeUtteranceId,
+                onStartInterview = onStartInterview,
+                onSubmitAnswer = onSubmitInterviewAnswer,
+                onNextQuestion = onAdvanceInterviewQuestion,
+                onSpeakText = onSpeakMessage
+            )
+        } else {
+            // Messages
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -308,6 +347,7 @@ fun MentorChatScreen(
                     contentDescription = "Send message to SkillBuddy"
                 )
             }
+        }
         }
     }
 }

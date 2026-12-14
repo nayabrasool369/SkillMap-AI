@@ -2,6 +2,9 @@ package com.example.data
 
 import android.util.Log
 import com.example.model.BuddyMood
+import com.example.model.InterviewEvaluation
+import com.example.model.InterviewQuestion
+import com.example.model.JdMatchAnalysis
 import com.example.model.MentorLanguage
 import com.example.model.MentorMessage
 import com.example.model.MessageSender
@@ -114,6 +117,46 @@ class GeminiSkillAiService {
         )
     )
 
+    private val interviewQuestionsSchema = Schema.obj(
+        properties = mapOf(
+            "questions" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "type" to Schema.string(description = "Either 'HR' or 'Technical'"),
+                        "focusSkill" to Schema.string(description = "Specific skill or competency assessed"),
+                        "question" to Schema.string(description = "Clear interview question in the requested language")
+                    )
+                ),
+                description = "Exactly 3 role-specific interview questions (1 HR + 2 Technical)"
+            )
+        )
+    )
+
+    private val interviewEvalSchema = Schema.obj(
+        properties = mapOf(
+            "confidenceScore" to Schema.integer(description = "Confidence & clarity score from 0 to 100"),
+            "accuracyScore" to Schema.integer(description = "Technical/role accuracy score from 0 to 100"),
+            "feedback" to Schema.string(description = "Encouraging 2-sentence evaluation of the answer"),
+            "improvementTip" to Schema.string(description = "1 concrete, actionable tip to strengthen the answer")
+        )
+    )
+
+    private val jdMatchSchema = Schema.obj(
+        properties = mapOf(
+            "jobTitleDetected" to Schema.string(description = "Concise job title detected from the job description"),
+            "matchPercent" to Schema.integer(description = "Overall match percentage from 0 to 100"),
+            "matchedKeywords" to Schema.array(
+                items = Schema.string(),
+                description = "Up to 8 skills/keywords from the JD that the student already possesses"
+            ),
+            "missingKeywords" to Schema.array(
+                items = Schema.string(),
+                description = "Up to 8 important keywords from the JD missing from the student's skills"
+            ),
+            "resumeTip" to Schema.string(description = "Practical 2-sentence advice on tailoring the resume")
+        )
+    )
+
     private val primaryResumeModel by lazy { createStructuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, resumeSchema, 4096) }
     private val fallbackResumeModel by lazy { createStructuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, resumeSchema, 4096) }
 
@@ -122,6 +165,15 @@ class GeminiSkillAiService {
 
     private val primaryRoadmapModel by lazy { createStructuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, roadmapSchema, 8192) }
     private val fallbackRoadmapModel by lazy { createStructuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, roadmapSchema, 8192) }
+
+    private val primaryInterviewQModel by lazy { createStructuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, interviewQuestionsSchema, 4096) }
+    private val fallbackInterviewQModel by lazy { createStructuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, interviewQuestionsSchema, 4096) }
+
+    private val primaryInterviewEvalModel by lazy { createStructuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, interviewEvalSchema, 4096) }
+    private val fallbackInterviewEvalModel by lazy { createStructuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, interviewEvalSchema, 4096) }
+
+    private val primaryJdModel by lazy { createStructuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, jdMatchSchema, 4096) }
+    private val fallbackJdModel by lazy { createStructuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, jdMatchSchema, 4096) }
 
     private fun createStructuredModel(
         modelName: String,
@@ -381,17 +433,164 @@ class GeminiSkillAiService {
         if (reply.isBlank()) throw IllegalStateException("SkillBuddy returned an empty reply.")
         val lower = reply.lowercase()
         val inferredMood = when {
-            "congrats" in lower || "awesome" in lower || "great job" in lower || "super" in lower || "శభాష్" in lower || "शाबाश" in lower -> BuddyMood.CHEERING
+            "congrats" in lower || "awesome" in lower || "great job" in lower || "super" in lower || "శభాష్" in lower || "शाबाश" in lower || "அருமை" in lower || "சூப்பர்" in lower -> BuddyMood.CHEERING
             "step" in lower || "example" in lower || "means" in lower || "because" in lower || "first" in lower -> BuddyMood.EXPLAINING
             else -> BuddyMood.HAPPY
         }
         return reply.trim() to inferredMood
     }
 
+    suspend fun generateMockInterviewQuestions(
+        targetRole: TargetJobRole,
+        skills: List<UserSkill>,
+        language: MentorLanguage
+    ): List<InterviewQuestion> {
+        val skillSummary = if (skills.isEmpty()) {
+            targetRole.benchmarks.keys.take(4).joinToString(", ")
+        } else {
+            skills.joinToString(", ") { "${it.name} (${it.effectiveScore()}%)" }
+        }
+        val prompt = """
+            You are SkillBuddy acting as a friendly yet realistic AI Mock Interviewer for a "${targetRole.title}" candidate.
+            Candidate's current skills: $skillSummary.
+            Generate exactly 3 progressive interview questions:
+            1) Question 1: HR / Behavioral motivation or teamwork question tailored to ${targetRole.title}.
+            2) Question 2: Core Technical concept / practical debugging question for their top skill.
+            3) Question 3: Real-world Technical scenario or system design question for ${targetRole.title}.
+            Write every question strictly in: ${languageStyleDirective(language)}.
+        """.trimIndent()
+
+        val jsonStr = runWithFallback(primaryInterviewQModel, fallbackInterviewQModel) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+        if (jsonStr.isBlank()) throw IllegalStateException("Interview generator returned an empty response.")
+
+        val root = JSONObject(jsonStr)
+        val arr = root.getJSONArray("questions")
+        val questions = mutableListOf<InterviewQuestion>()
+        for (i in 0 until arr.length()) {
+            val item = arr.getJSONObject(i)
+            val qText = item.optString("question").trim()
+            if (qText.isNotBlank()) {
+                questions += InterviewQuestion(
+                    index = questions.size,
+                    type = item.optString("type", if (i == 0) "HR" else "Technical"),
+                    focusSkill = item.optString("focusSkill", targetRole.shortTitle),
+                    question = qText
+                )
+            }
+        }
+        if (questions.isEmpty()) throw IllegalStateException("Could not generate mock interview questions.")
+        return questions.take(3)
+    }
+
+    suspend fun evaluateInterviewAnswer(
+        question: InterviewQuestion,
+        userAnswer: String,
+        targetRole: TargetJobRole,
+        language: MentorLanguage
+    ): InterviewEvaluation {
+        val prompt = """
+            You are SkillBuddy evaluating a student's mock interview answer for the role "${targetRole.title}".
+            Question (${question.type} - ${question.focusSkill}): ${question.question}
+            Student's Answer: $userAnswer
+            
+            Score honestly yet encouragingly:
+            - confidenceScore (0..100): structure, clarity, communication tone, and completeness.
+            - accuracyScore (0..100): technical correctness and relevance to the question.
+            Write "feedback" and "improvementTip" strictly in: ${languageStyleDirective(language)}.
+        """.trimIndent()
+
+        val jsonStr = runWithFallback(primaryInterviewEvalModel, fallbackInterviewEvalModel) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+        if (jsonStr.isBlank()) throw IllegalStateException("Evaluator returned an empty response.")
+
+        val obj = JSONObject(jsonStr)
+        return InterviewEvaluation(
+            questionIndex = question.index,
+            question = question.question,
+            userAnswer = userAnswer,
+            confidenceScore = obj.optInt("confidenceScore", 70).coerceIn(10, 100),
+            accuracyScore = obj.optInt("accuracyScore", 70).coerceIn(10, 100),
+            feedback = obj.optString("feedback", "Good effort! Keep structuring your answers clearly."),
+            improvementTip = obj.optString("improvementTip", "Add a concrete example or metric to make your answer stand out.")
+        )
+    }
+
+    suspend fun analyzeJobDescription(
+        jdText: String,
+        skills: List<UserSkill>,
+        targetRole: TargetJobRole,
+        language: MentorLanguage
+    ): JdMatchAnalysis {
+        val skillSnapshot = if (skills.isEmpty()) {
+            "No skills added yet (Target role: ${targetRole.title})"
+        } else {
+            skills.joinToString(", ") { "${it.name}: ${it.effectiveScore()}% (${if (it.verified) "verified" else "estimated"})" }
+        }
+        val prompt = """
+            Compare the student's current verified/estimated skills against this pasted Job Description (from LinkedIn/Naukri).
+            Student Target Role: ${targetRole.title}
+            Student Skills: $skillSnapshot
+            
+            Job Description:
+            $jdText
+            
+            Return:
+            - jobTitleDetected: concise role title from the JD
+            - matchPercent: realistic match percentage (0..100)
+            - matchedKeywords: up to 8 skills/keywords from the JD that align with the student's skills
+            - missingKeywords: up to 8 concrete keywords/skills required in the JD that the student should learn or add to their resume
+            - resumeTip: 2 practical sentences in ${languageStyleDirective(language)} explaining how to close the gap and tailor their resume.
+        """.trimIndent()
+
+        val jsonStr = runWithFallback(primaryJdModel, fallbackJdModel) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+        if (jsonStr.isBlank()) throw IllegalStateException("JD Analyzer returned an empty response.")
+
+        val obj = JSONObject(jsonStr)
+        val matchedArr = obj.optJSONArray("matchedKeywords")
+        val missingArr = obj.optJSONArray("missingKeywords")
+        val matched = mutableListOf<String>()
+        if (matchedArr != null) {
+            for (i in 0 until matchedArr.length()) {
+                matchedArr.optString(i).trim().takeIf { it.isNotBlank() }?.let { matched += it }
+            }
+        }
+        val missing = mutableListOf<String>()
+        if (missingArr != null) {
+            for (i in 0 until missingArr.length()) {
+                missingArr.optString(i).trim().takeIf { it.isNotBlank() }?.let { missing += it }
+            }
+        }
+        return JdMatchAnalysis(
+            jobTitleDetected = obj.optString("jobTitleDetected", targetRole.title).ifBlank { targetRole.title },
+            matchPercent = obj.optInt("matchPercent", 60).coerceIn(5, 100),
+            matchedKeywords = matched.distinct().take(8),
+            missingKeywords = missing.distinct().take(8),
+            resumeTip = obj.optString("resumeTip", "Highlight your verified projects and add the missing keywords as you practice them.")
+        )
+    }
+
     private fun languageStyleDirective(language: MentorLanguage): String = when (language) {
         MentorLanguage.ENGLISH -> "clear, friendly, encouraging English"
         MentorLanguage.TELUGU -> "natural, warm Telugu (using Telugu script, with common tech terms like React, API, SQL kept readable)"
         MentorLanguage.TANGLISH -> "friendly Tanglish / Tenglish (casual conversational Telugu written in English letters mixed naturally with English tech words, e.g., 'Super dosth! React hooks ante...')"
+        MentorLanguage.TAMIL -> "warm, encouraging Tamil (using Tamil script, keeping standard tech terms like React, API, SQL, CI/CD clear)"
         MentorLanguage.HINDI -> "warm, encouraging Hindi (using Devanagari script, keeping standard tech terms like API, SQL, React clear)"
     }
 }

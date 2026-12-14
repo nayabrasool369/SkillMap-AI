@@ -9,6 +9,9 @@ import com.example.data.SkillMapRepository
 import com.example.model.BuddyMood
 import com.example.model.CareerMatchCalculator
 import com.example.model.DemoProfileFactory
+import com.example.model.InterviewEvaluation
+import com.example.model.InterviewQuestion
+import com.example.model.JdMatchAnalysis
 import com.example.model.MentorLanguage
 import com.example.model.MentorMessage
 import com.example.model.MessageSender
@@ -52,6 +55,30 @@ sealed interface QuizUiState {
     data class Error(val message: String) : QuizUiState
 }
 
+sealed interface MockInterviewState {
+    data object Idle : MockInterviewState
+    data object GeneratingQuestions : MockInterviewState
+    data class InProgress(
+        val questions: List<InterviewQuestion>,
+        val currentIndex: Int = 0,
+        val evaluations: List<InterviewEvaluation> = emptyList(),
+        val isEvaluating: Boolean = false,
+        val errorMessage: String? = null
+    ) : MockInterviewState {
+        val currentQuestion: InterviewQuestion get() = questions[currentIndex]
+        val currentEvaluation: InterviewEvaluation? get() = evaluations.firstOrNull { it.questionIndex == currentIndex }
+    }
+
+    data class Completed(
+        val evaluations: List<InterviewEvaluation>,
+        val avgConfidence: Int,
+        val avgAccuracy: Int,
+        val earnedXp: Int
+    ) : MockInterviewState
+
+    data class Error(val message: String) : MockInterviewState
+}
+
 data class SkillMapUiState(
     val isLoading: Boolean = true,
     val isDemoMode: Boolean = false,
@@ -71,6 +98,11 @@ data class SkillMapUiState(
     val isSendingChat: Boolean = false,
     val streamingBuddyReply: String? = null,
     val chatError: String? = null,
+    val isInterviewMode: Boolean = false,
+    val interviewState: MockInterviewState = MockInterviewState.Idle,
+    val isAnalyzingJd: Boolean = false,
+    val jdMatchResult: JdMatchAnalysis? = null,
+    val jdError: String? = null,
     val errorBanner: String? = null
 )
 
@@ -784,6 +816,246 @@ class SkillMapViewModel(
                 }
             }
         }
+    }
+
+    fun toggleInterviewMode(enabled: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                isInterviewMode = enabled,
+                buddyMood = if (enabled) BuddyMood.EXPLAINING else BuddyMood.HAPPY
+            )
+        }
+        if (enabled && _uiState.value.interviewState is MockInterviewState.Idle) {
+            startMockInterview()
+        }
+    }
+
+    fun startMockInterview() {
+        val profile = _uiState.value.profile ?: return
+        val skills = _uiState.value.skills
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isInterviewMode = true,
+                    interviewState = MockInterviewState.GeneratingQuestions,
+                    buddyMood = BuddyMood.THINKING
+                )
+            }
+            try {
+                val questions = aiService.generateMockInterviewQuestions(
+                    targetRole = profile.roleEnum(),
+                    skills = skills,
+                    language = profile.languageEnum()
+                )
+                _uiState.update {
+                    it.copy(
+                        interviewState = MockInterviewState.InProgress(questions = questions),
+                        buddyMood = BuddyMood.EXPLAINING
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(VM_TAG, "Mock interview generation timed out", e)
+                _uiState.update {
+                    it.copy(
+                        interviewState = MockInterviewState.Error("Mock interview timed out. Tap Retry to start."),
+                        buddyMood = BuddyMood.HAPPY
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(VM_TAG, "Mock interview generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        interviewState = MockInterviewState.Error(e.localizedMessage ?: "Unable to prepare mock interview."),
+                        buddyMood = BuddyMood.HAPPY
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitInterviewAnswer(rawAnswer: String) {
+        val answer = rawAnswer.trim()
+        val current = _uiState.value.interviewState as? MockInterviewState.InProgress ?: return
+        if (answer.isBlank() || current.isEvaluating || current.currentEvaluation != null) return
+        val profile = _uiState.value.profile ?: return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    interviewState = current.copy(isEvaluating = true, errorMessage = null),
+                    buddyMood = BuddyMood.THINKING
+                )
+            }
+            try {
+                val evaluation = aiService.evaluateInterviewAnswer(
+                    question = current.currentQuestion,
+                    userAnswer = answer,
+                    targetRole = profile.roleEnum(),
+                    language = profile.languageEnum()
+                )
+                val nextMood = if (evaluation.accuracyScore >= 75) BuddyMood.CHEERING else BuddyMood.EXPLAINING
+                _uiState.update { state ->
+                    val latest = state.interviewState as? MockInterviewState.InProgress ?: current
+                    state.copy(
+                        interviewState = latest.copy(
+                            isEvaluating = false,
+                            evaluations = latest.evaluations + evaluation,
+                            errorMessage = null
+                        ),
+                        buddyMood = nextMood
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(VM_TAG, "Interview evaluation timed out", e)
+                _uiState.update {
+                    it.copy(
+                        interviewState = current.copy(
+                            isEvaluating = false,
+                            errorMessage = "Evaluation timed out. Please tap Submit Answer again."
+                        ),
+                        buddyMood = BuddyMood.HAPPY
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(VM_TAG, "Interview evaluation failed", e)
+                _uiState.update {
+                    it.copy(
+                        interviewState = current.copy(
+                            isEvaluating = false,
+                            errorMessage = e.localizedMessage ?: "Failed to evaluate answer."
+                        ),
+                        buddyMood = BuddyMood.HAPPY
+                    )
+                }
+            }
+        }
+    }
+
+    fun advanceInterviewQuestion() {
+        val current = _uiState.value.interviewState as? MockInterviewState.InProgress ?: return
+        if (current.currentIndex < current.questions.lastIndex) {
+            _uiState.update {
+                it.copy(
+                    interviewState = current.copy(
+                        currentIndex = current.currentIndex + 1,
+                        errorMessage = null
+                    ),
+                    buddyMood = BuddyMood.EXPLAINING
+                )
+            }
+            return
+        }
+
+        val evals = current.evaluations
+        val avgConf = if (evals.isEmpty()) 0 else evals.map { it.confidenceScore }.average().toInt()
+        val avgAcc = if (evals.isEmpty()) 0 else evals.map { it.accuracyScore }.average().toInt()
+        val earnedXp = 60
+
+        val profile = _uiState.value.profile
+        if (profile != null) {
+            val nextXp = profile.xpPoints + earnedXp
+            val badges = computeUnlockedBadges(
+                currentBadges = profile.unlockedBadges,
+                xpPoints = nextXp,
+                quizzesCompleted = profile.quizzesCompleted,
+                streakDays = profile.streakDays,
+                chatCount = _uiState.value.chatMessages.size + 2,
+                role = profile.roleEnum(),
+                skills = _uiState.value.skills
+            )
+            if (_uiState.value.isDemoMode || repository == null) {
+                _uiState.update {
+                    it.copy(
+                        profile = profile.copy(xpPoints = nextXp, unlockedBadges = badges)
+                    )
+                }
+            } else {
+                viewModelScope.launch {
+                    repository.awardBadgeAndXp(nextXp, profile.streakDays, profile.quizzesCompleted, badges)
+                }
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                interviewState = MockInterviewState.Completed(
+                    evaluations = evals,
+                    avgConfidence = avgConf,
+                    avgAccuracy = avgAcc,
+                    earnedXp = earnedXp
+                ),
+                buddyMood = BuddyMood.CHEERING
+            )
+        }
+    }
+
+    fun resetMockInterview() {
+        _uiState.update { it.copy(interviewState = MockInterviewState.Idle, buddyMood = BuddyMood.HAPPY) }
+        startMockInterview()
+    }
+
+    fun analyzeJobDescription(jdText: String) {
+        val cleaned = jdText.trim()
+        if (cleaned.length < 25) {
+            _uiState.update { it.copy(jdError = "Please paste a job description (at least a few lines) to analyze.") }
+            return
+        }
+        val profile = _uiState.value.profile ?: return
+        val skills = _uiState.value.skills
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isAnalyzingJd = true,
+                    jdError = null,
+                    buddyMood = BuddyMood.THINKING
+                )
+            }
+            try {
+                val result = aiService.analyzeJobDescription(
+                    jdText = cleaned,
+                    skills = skills,
+                    targetRole = profile.roleEnum(),
+                    language = profile.languageEnum()
+                )
+                _uiState.update {
+                    it.copy(
+                        isAnalyzingJd = false,
+                        jdMatchResult = result,
+                        jdError = null,
+                        buddyMood = if (result.matchPercent >= 70) BuddyMood.CHEERING else BuddyMood.EXPLAINING
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(VM_TAG, "JD analysis timed out", e)
+                _uiState.update {
+                    it.copy(
+                        isAnalyzingJd = false,
+                        jdError = "JD analysis timed out. Please try again.",
+                        buddyMood = BuddyMood.HAPPY
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(VM_TAG, "JD analysis failed", e)
+                _uiState.update {
+                    it.copy(
+                        isAnalyzingJd = false,
+                        jdError = e.localizedMessage ?: "Failed to analyze job description.",
+                        buddyMood = BuddyMood.HAPPY
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearJdAnalysis() {
+        _uiState.update { it.copy(jdMatchResult = null, jdError = null) }
     }
 
     private fun computeUnlockedBadges(
