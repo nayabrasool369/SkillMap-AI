@@ -46,5 +46,5 @@ Use code with caution.
 
 👨‍💻 Project Team
 
-• Developed by: [Your Friend's Name] – Final Year Project
-• Guided by: [Project Guide / Professor Name]
+• Developed by: [Kandukuri Nayab Rasool] – Final Year Project
+
